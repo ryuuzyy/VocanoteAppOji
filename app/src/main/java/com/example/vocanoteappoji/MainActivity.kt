@@ -54,6 +54,9 @@ class MainActivity : ComponentActivity() {
                             }
 
                             startActivity(intent)
+
+// Menghapus halaman Login dari Back Stack
+                            finish()
                         }
                     }
                 )

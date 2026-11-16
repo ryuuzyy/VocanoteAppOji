@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -57,6 +58,11 @@ class HomeActivity : ComponentActivity() {
                 // STATE NAVIGASI
                 var currentScreen by rememberSaveable {
                     mutableStateOf("HOME")
+                }
+
+                // MENGATUR TOMBOL BACK HP
+                BackHandler(enabled = currentScreen != "HOME") {
+                    currentScreen = "HOME"
                 }
 
                 // STATE QUIZ

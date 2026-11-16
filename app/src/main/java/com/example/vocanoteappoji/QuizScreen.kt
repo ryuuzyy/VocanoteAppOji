@@ -328,9 +328,9 @@
                         text = if (currentQuestionIndex == 4) {
                             "Finish Quiz"
                         } else {
-                            "Next Question →"
+                            "Next Question"
                         },
-                        fontSize = 16.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
