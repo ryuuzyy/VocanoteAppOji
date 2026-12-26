@@ -1,4 +1,3 @@
-
 package com.example.vocanoteappoji
 
 import android.content.Intent
@@ -14,27 +13,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         enableEdgeToEdge()
 
-        // Mengambil database VOCANOTE
         val database = AppDatabase.getDatabase(this)
 
-        // Menyiapkan data awal aplikasi
         lifecycleScope.launch {
             DatabaseInitializer.initialize(database)
-        }
 
+            if (database.userDao().getUser() != null) {
+                openHome()
+            } else {
+                showIdentityScreen(database)
+            }
+        }
+    }
+
+    private fun showIdentityScreen(database: AppDatabase) {
         setContent {
             VocanoteAppOjiTheme {
-
-                // Menampilkan halaman input identitas
                 IdentityScreen(
                     onContinue = { nama, nim, jurusan ->
-
                         lifecycleScope.launch {
-
-                            // Menyimpan identitas ke database Room
                             database.userDao().insertUser(
                                 UserEntity(
                                     nama = nama,
@@ -42,25 +41,16 @@ class MainActivity : ComponentActivity() {
                                     jurusan = jurusan
                                 )
                             )
-
-                            // Berpindah ke HomeActivity
-                            val intent = Intent(
-                                this@MainActivity,
-                                HomeActivity::class.java
-                            ).apply {
-                                putExtra("EXTRA_NAME", nama)
-                                putExtra("EXTRA_NIM", nim)
-                                putExtra("EXTRA_MAJOR", jurusan)
-                            }
-
-                            startActivity(intent)
-
-// Menghapus halaman Login dari Back Stack
-                            finish()
+                            openHome()
                         }
                     }
                 )
             }
         }
+    }
+
+    private fun openHome() {
+        startActivity(Intent(this, HomeActivity::class.java))
+        finish()
     }
 }

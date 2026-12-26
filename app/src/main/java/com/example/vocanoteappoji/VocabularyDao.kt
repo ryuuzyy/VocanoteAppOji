@@ -1,53 +1,38 @@
+package com.example.vocanoteappoji
 
-    package com.example.vocanoteappoji
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
 
-    import androidx.room.Dao
-    import androidx.room.Delete
-    import androidx.room.Insert
-    import androidx.room.OnConflictStrategy
-    import androidx.room.Query
-    import androidx.room.Update
+@Dao
+interface VocabularyDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVocabulary(vocabulary: VocabularyEntity): Long
 
-    @Dao
-    interface VocabularyDao {
+    @Insert
+    suspend fun insertAllVocabulary(vocabulary: List<VocabularyEntity>)
 
-        // CREATE: Menambahkan satu kosakata
-        @Insert(onConflict = OnConflictStrategy.REPLACE)
-        suspend fun insertVocabulary(vocabulary: VocabularyEntity)
+    @Query("SELECT * FROM vocabulary ORDER BY id ASC")
+    suspend fun getAllVocabulary(): List<VocabularyEntity>
 
-        // CREATE: Menambahkan kosakata bawaan aplikasi
-        @Insert
-        suspend fun insertAllVocabulary(vocabulary: List<VocabularyEntity>)
+    @Query("SELECT * FROM vocabulary WHERE id = :id LIMIT 1")
+    suspend fun getVocabularyById(id: Int): VocabularyEntity?
 
-        // READ: Mengambil seluruh kosakata
-        @Query("SELECT * FROM vocabulary ORDER BY id ASC")
-        suspend fun getAllVocabulary(): List<VocabularyEntity>
+    @Query("SELECT COUNT(*) FROM vocabulary")
+    suspend fun getVocabularyCount(): Int
 
-        // READ: Mengambil kosakata berdasarkan level
-        @Query("SELECT * FROM vocabulary WHERE level = :level ORDER BY id ASC")
-        suspend fun getVocabularyByLevel(level: Int): List<VocabularyEntity>
+    @Update
+    suspend fun updateVocabulary(vocabulary: VocabularyEntity)
 
-        // READ: Mengambil kosakata berdasarkan ID
-        @Query("SELECT * FROM vocabulary WHERE id = :id LIMIT 1")
-        suspend fun getVocabularyById(id: Int): VocabularyEntity?
+    @Delete
+    suspend fun deleteVocabulary(vocabulary: VocabularyEntity)
 
-        // READ: Menghitung jumlah kosakata
-        @Query("SELECT COUNT(*) FROM vocabulary")
-        suspend fun getVocabularyCount(): Int
+    @Query("UPDATE vocabulary SET mastery = :mastery WHERE id = :id")
+    suspend fun setMastery(id: Int, mastery: Int)
 
-        // UPDATE: Memperbarui kosakata
-        @Update
-        suspend fun updateVocabulary(vocabulary: VocabularyEntity)
-
-        // DELETE: Menghapus berdasarkan objek
-        @Delete
-        suspend fun deleteVocabulary(vocabulary: VocabularyEntity)
-
-        // DELETE: Menghapus berdasarkan ID
-        @Query("DELETE FROM vocabulary WHERE id = :id")
-        suspend fun deleteById(id: Int)
-
-        // DELETE: Menghapus seluruh kosakata
-        @Query("DELETE FROM vocabulary")
-        suspend fun deleteAllVocabulary()
-    }
+    @Query("UPDATE vocabulary SET mastery = 0")
+    suspend fun resetMastery()
+}
