@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "351230261297",
+    "project_id": "vocanote-oji",
+    "storage_bucket": "vocanote-oji.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:351230261297:android:139088e1635603d7effd10",
+        "android_client_info": {
+          "package_name": "com.example.vocanoteappoji"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCWk2VF6WTj_KuvNaQiFSAQUHe7v8GBz5w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
