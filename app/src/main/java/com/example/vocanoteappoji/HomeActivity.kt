@@ -1,903 +1,180 @@
-
 package com.example.vocanoteappoji
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.example.vocanoteappoji.ui.theme.VocanoteAppOjiTheme
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class HomeActivity : ComponentActivity() {
+
+    private fun message(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    private fun openLogin() {
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            }
+        )
+        finish()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val database = AppDatabase.getDatabase(this)
-
         val userDao = database.userDao()
-        val vocabularyDao = database.vocabularyDao()
-        val progressDao = database.levelProgressDao()
+        val dao = database.vocabularyDao()
+        val sync = VocabularySync(dao)
 
         setContent {
             VocanoteAppOjiTheme {
+                var user by remember { mutableStateOf<UserEntity?>(null) }
+                var vocabulary by remember { mutableStateOf<List<VocabularyEntity>>(emptyList()) }
+                var screen by rememberSaveable { mutableStateOf("HOME") }
+                var category by rememberSaveable { mutableStateOf(0) }
+                var exam by rememberSaveable { mutableStateOf(false) }
+                var protectedWord by rememberSaveable { mutableStateOf("") }
 
-                // STATE DATA APLIKASI
-                var user by remember {
-                    mutableStateOf<UserEntity?>(null)
-                }
-
-                var vocabulary by remember {
-                    mutableStateOf<List<VocabularyEntity>>(emptyList())
-                }
-
-                var progress by remember {
-                    mutableStateOf<List<LevelProgressEntity>>(emptyList())
-                }
-
-                // STATE NAVIGASI
-                var currentScreen by rememberSaveable {
-                    mutableStateOf("HOME")
-                }
-
-                // MENGATUR TOMBOL BACK HP
-                BackHandler(enabled = currentScreen != "HOME") {
-                    currentScreen = "HOME"
-                }
-
-                // STATE QUIZ
-                var activeQuizLevel by rememberSaveable {
-                    mutableStateOf(1)
-                }
-
-                var quizQuestions by remember {
-                    mutableStateOf<List<VocabularyEntity>>(emptyList())
-                }
-
-                var isQuizLoading by remember {
-                    mutableStateOf(false)
-                }
-
-                var showQuizResult by rememberSaveable {
-                    mutableStateOf(false)
-                }
-
-                var quizResultScore by rememberSaveable {
-                    mutableStateOf(0)
-                }
-
-                var quizResultLevel by rememberSaveable {
-                    mutableStateOf(1)
-                }
-
-                // STATE PESAN
-                var quizDataError by rememberSaveable {
-                    mutableStateOf("")
-                }
-
-                var protectedWord by rememberSaveable {
-                    mutableStateOf("")
-                }
-
-                // =====================================
-                // INISIALISASI DATABASE
-                // =====================================
+                BackHandler(enabled = screen != "HOME") { screen = "HOME" }
 
                 LaunchedEffect(Unit) {
-
                     DatabaseInitializer.initialize(database)
-
-                    val savedUser = userDao.getUser()
-
-                    if (savedUser == null) {
-
-                        startActivity(
-                            Intent(
-                                this@HomeActivity,
-                                MainActivity::class.java
-                            ).apply {
-                                flags =
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                                            Intent.FLAG_ACTIVITY_CLEAR_TASK
-                            }
-                        )
-
-                        finish()
-
+                    val saved = userDao.getUser()
+                    if (saved == null) {
+                        openLogin()
                     } else {
-
-                        user = savedUser
-                        vocabulary = vocabularyDao.getAllVocabulary()
-                        progress = progressDao.getAllProgress()
+                        vocabulary = dao.getAllVocabulary()
+                        user = saved
                     }
                 }
 
-                // =====================================
-                // MEMUAT SOAL QUIZ
-                // =====================================
-
-                LaunchedEffect(currentScreen, activeQuizLevel) {
-
-                    if (currentScreen == "QUIZ") {
-
-                        isQuizLoading = true
-                        quizQuestions = emptyList()
-
-                        val allVocabulary =
-                            vocabularyDao.getAllVocabulary()
-
-                        val selectedQuestions = allVocabulary
-                            .filter {
-                                it.level == activeQuizLevel &&
-                                        it.isDefault
-                            }
-                            .sortedBy { it.id }
-                            .take(5)
-
-                        vocabulary = allVocabulary
-
-                        if (selectedQuestions.size == 5) {
-
-                            quizQuestions = selectedQuestions
-
-                        } else {
-
-                            quizDataError =
-                                "Level $activeQuizLevel membutuhkan " +
-                                        "5 kosakata bawaan. Data saat ini hanya " +
-                                        "${selectedQuestions.size}."
-
-                            currentScreen = "HOME"
-                        }
-
-                        isQuizLoading = false
+                val addWord: (VocabularyEntity) -> Unit = { item ->
+                    lifecycleScope.launch {
+                        val id = dao.insertVocabulary(item).toInt()
+                        val sent = sync.upload(item.copy(id = id))
+                        vocabulary = dao.getAllVocabulary()
+                        message(if (sent) "Saved to phone and server" else "Saved on phone only")
                     }
                 }
 
-                // =====================================
-                // PERHITUNGAN PROGRES
-                // =====================================
-
-                val completedLevels =
-                    progress.count { it.isCompleted }
-
-                val currentLevel =
-                    progress.firstOrNull {
-                        !it.isCompleted
-                    }?.levelNumber ?: 5
-
-                // =====================================
-                // MEMBUKA QUIZ
-                // =====================================
-
-                val openQuiz: (Int) -> Unit = { level ->
-
-                    activeQuizLevel = level
-                    quizQuestions = emptyList()
-                    currentScreen = "QUIZ"
-                }
-
-                // =====================================
-                // TAMPILAN UTAMA
-                // =====================================
-
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFFF8F5FF)
-                ) {
-
-                    if (user == null) {
-
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color(0xFF7946D8)
-                            )
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    val current = user
+                    if (current == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
                         }
-
                     } else {
-
-                        when (currentScreen) {
-
-                            "HOME" -> {
-
-                                HomeScreen(
-                                    nama = user!!.nama,
-                                    nim = user!!.nim,
-                                    jurusan = user!!.jurusan,
-                                    progress = progress,
-                                    onStartLevel = openQuiz,
-
-                                    onOpenVocabulary = {
-                                        lifecycleScope.launch {
-
-                                            vocabulary =
-                                                vocabularyDao.getAllVocabulary()
-
-                                            currentScreen = "VOCABULARY"
-                                        }
-                                    },
-
-                                    onOpenProfile = {
-                                        currentScreen = "PROFILE"
+                        when (screen) {
+                            "HOME" -> HomeScreen(
+                                nama = current.nama,
+                                vocabulary = vocabulary,
+                                onPractice = { category = it; exam = false; screen = "PRACTICE" },
+                                onExam = { category = 0; exam = true; screen = "PRACTICE" },
+                                onOpen = { screen = it },
+                                onSync = {
+                                    lifecycleScope.launch {
+                                        val ok = sync.syncAll()
+                                        vocabulary = dao.getAllVocabulary()
+                                        message(if (ok) "Sync done" else "Sync failed")
                                     }
-                                )
-                            }
-
-                            "QUIZ" -> {
-
-                                if (
-                                    isQuizLoading ||
-                                    quizQuestions.size != 5
-                                ) {
-
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = Color(0xFF7946D8)
-                                        )
-                                    }
-
-                                } else {
-
-                                    QuizScreen(
-                                        level = activeQuizLevel,
-                                        questions = quizQuestions,
-                                        allVocabulary = vocabulary,
-                                        onBack = {
-                                            currentScreen = "HOME"
-                                        },
-                                        onFinish = { score ->
-
-                                            lifecycleScope.launch {
-
-                                                val previousProgress =
-                                                    progressDao.getProgressByLevel(
-                                                        activeQuizLevel
-                                                    )
-
-                                                val date =
-                                                    SimpleDateFormat(
-                                                        "dd MMM yyyy, HH:mm",
-                                                        Locale("id", "ID")
-                                                    ).format(Date())
-
-                                                progressDao.insertProgress(
-                                                    LevelProgressEntity(
-                                                        levelNumber =
-                                                            activeQuizLevel,
-
-                                                        score = score,
-
-                                                        isCompleted =
-                                                            previousProgress
-                                                                ?.isCompleted == true ||
-                                                                    score >= 4,
-
-                                                        lastPlayedAt = date
-                                                    )
-                                                )
-
-                                                progress =
-                                                    progressDao.getAllProgress()
-
-                                                quizResultLevel =
-                                                    activeQuizLevel
-
-                                                quizResultScore = score
-
-                                                quizQuestions = emptyList()
-
-                                                currentScreen = "HOME"
-
-                                                showQuizResult = true
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-
-                            "VOCABULARY" -> {
-
-                                VocabularyScreen(
-                                    vocabulary = vocabulary,
-
-                                    onBack = {
-                                        currentScreen = "HOME"
-                                    },
-
-                                    onAddVocabulary = { newVocabulary ->
-
-                                        lifecycleScope.launch {
-
-                                            vocabularyDao.insertVocabulary(
-                                                newVocabulary
-                                            )
-
-                                            vocabulary =
-                                                vocabularyDao.getAllVocabulary()
-                                        }
-                                    },
-
-                                    onUpdateVocabulary = { updatedVocabulary ->
-
-                                        lifecycleScope.launch {
-
-                                            vocabularyDao.updateVocabulary(
-                                                updatedVocabulary
-                                            )
-
-                                            vocabulary =
-                                                vocabularyDao.getAllVocabulary()
-                                        }
-                                    },
-
-                                    onDeleteVocabulary = { item ->
-
-                                        lifecycleScope.launch {
-
-                                            if (item.isDefault) {
-
-                                                protectedWord = item.word
-
-                                            } else {
-
-                                                vocabularyDao.deleteVocabulary(
-                                                    item
-                                                )
-
-                                                vocabulary =
-                                                    vocabularyDao.getAllVocabulary()
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-
-                            "PROFILE" -> {
-
-                                ProfileScreen(
-                                    nama = user!!.nama,
-                                    nim = user!!.nim,
-                                    jurusan = user!!.jurusan,
-
-                                    currentLevel = currentLevel,
-                                    completedLevels = completedLevels,
-
-                                    onBack = {
-                                        currentScreen = "HOME"
-                                    },
-
-                                    // RESET PROGRES
-                                    onResetProgress = {
-
-                                        lifecycleScope.launch {
-
-                                            progressDao.deleteAllProgress()
-
-                                            LevelProgressData
-                                                .insertDefaultProgressIfNeeded(
-                                                    progressDao
-                                                )
-
-                                            progress =
-                                                progressDao.getAllProgress()
-                                        }
-                                    },
-
-                                    // LOGOUT
-                                    onLogout = {
-
-                                        lifecycleScope.launch {
-
-                                            // Hapus identitas pengguna
-                                            userDao.deleteUser()
-
-                                            // Reset semua progres
-                                            progressDao.deleteAllProgress()
-
-                                            LevelProgressData
-                                                .insertDefaultProgressIfNeeded(
-                                                    progressDao
-                                                )
-
-                                            // Hapus kosakata tambahan pengguna
-                                            val allVocabulary =
-                                                vocabularyDao.getAllVocabulary()
-
-                                            allVocabulary
-                                                .filter { !it.isDefault }
-                                                .forEach { item ->
-                                                    vocabularyDao.deleteVocabulary(
-                                                        item
-                                                    )
-                                                }
-
-                                            // Kembali ke halaman identitas
-                                            startActivity(
-                                                Intent(
-                                                    this@HomeActivity,
-                                                    MainActivity::class.java
-                                                ).apply {
-                                                    flags =
-                                                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                                Intent.FLAG_ACTIVITY_CLEAR_TASK
-                                                }
-                                            )
-
-                                            finish()
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // =====================================
-                // HASIL QUIZ
-                // =====================================
-
-                if (showQuizResult) {
-
-                    val passed = quizResultScore >= 4
-
-                    AlertDialog(
-                        onDismissRequest = {
-                            showQuizResult = false
-                        },
-
-                        title = {
-                            Text(
-                                text = when {
-                                    !passed -> "Level Not Passed"
-                                    quizResultLevel == 5 ->
-                                        "VOCANOTE V1 Completed!"
-                                    else -> "Level Passed!"
                                 }
                             )
-                        },
 
-                        text = {
-                            Text(
-                                text = if (passed) {
-                                    "Your score is $quizResultScore / 5. " +
-                                            "Congratulations! You passed Level " +
-                                            "$quizResultLevel."
-                                } else {
-                                    "Your score is $quizResultScore / 5. " +
-                                            "You need at least 4 correct answers " +
-                                            "to pass. Please try again."
-                                }
+                            "DICTIONARY" -> DictionaryScreen(
+                                vocabulary = vocabulary,
+                                onSave = addWord,
+                                onBack = { screen = "HOME" }
                             )
-                        },
 
-                        confirmButton = {
-
-                            TextButton(
-                                onClick = {
-
-                                    showQuizResult = false
-
-                                    if (!passed) {
-                                        openQuiz(quizResultLevel)
+                            "PRACTICE" -> PracticeScreen(
+                                title = if (exam) "Exam Mode" else categoryName(category),
+                                words = if (category == 0) vocabulary else vocabulary.filter { it.level == category },
+                                allWords = vocabulary,
+                                examMode = exam,
+                                onAnswer = { word, correct ->
+                                    lifecycleScope.launch {
+                                        val next = (word.mastery + if (correct) 1 else -1).coerceIn(0, 5)
+                                        dao.setMastery(word.id, next)
+                                        vocabulary = dao.getAllVocabulary()
                                     }
-                                }
-                            ) {
-                                Text(
-                                    text = if (passed) {
-                                        "Continue"
+                                },
+                                onBack = { screen = "HOME" }
+                            )
+
+                            "VOCABULARY" -> VocabularyScreen(
+                                vocabulary = vocabulary,
+                                onBack = { screen = "HOME" },
+                                onAddVocabulary = addWord,
+                                onUpdateVocabulary = { item ->
+                                    lifecycleScope.launch {
+                                        val old = dao.getVocabularyById(item.id) ?: return@launch
+                                        val merged = item.copy(remoteId = old.remoteId, mastery = old.mastery)
+                                        dao.updateVocabulary(merged)
+                                        val sent = sync.upload(merged)
+                                        vocabulary = dao.getAllVocabulary()
+                                        message(if (sent) "Updated on server" else "Updated on phone only")
+                                    }
+                                },
+                                onDeleteVocabulary = { item ->
+                                    if (item.isDefault) {
+                                        protectedWord = item.word
                                     } else {
-                                        "Retry Level"
-                                    },
-                                    color = Color(0xFF7946D8)
-                                )
-                            }
-                        }
-                    )
-                }
+                                        lifecycleScope.launch {
+                                            val ok = sync.delete(item)
+                                            vocabulary = dao.getAllVocabulary()
+                                            message(if (ok) "Deleted" else "Delete needs internet")
+                                        }
+                                    }
+                                }
+                            )
 
-                // =====================================
-                // PERLINDUNGAN KOSAKATA BAWAAN
-                // =====================================
+                            "PROFILE" -> ProfileScreen(
+                                nama = current.nama,
+                                nim = current.nim,
+                                jurusan = current.jurusan,
+                                completedLevels = (1..categoryNames.size).count { number ->
+                                    val words = vocabulary.filter { it.level == number }
+                                    words.isNotEmpty() && words.all { it.mastery >= 4 }
+                                },
+                                onBack = { screen = "HOME" },
+                                onResetProgress = {
+                                    lifecycleScope.launch {
+                                        dao.resetMastery()
+                                        vocabulary = dao.getAllVocabulary()
+                                    }
+                                },
+                                onLogout = {
+                                    lifecycleScope.launch {
+                                        userDao.deleteUser()
+                                        dao.resetMastery()
+                                        openLogin()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
 
                 if (protectedWord.isNotEmpty()) {
-
                     AlertDialog(
-                        onDismissRequest = {
-                            protectedWord = ""
-                        },
-
-                        title = {
-                            Text("Default Vocabulary")
-                        },
-
-                        text = {
-                            Text(
-                                "\"$protectedWord\" is a built-in " +
-                                        "vocabulary used in the learning levels. " +
-                                        "It cannot be deleted."
-                            )
-                        },
-
-                        confirmButton = {
-
-                            TextButton(
-                                onClick = {
-                                    protectedWord = ""
-                                }
-                            ) {
-                                Text("OK")
-                            }
-                        }
-                    )
-                }
-
-                // =====================================
-                // PERINGATAN DATA QUIZ
-                // =====================================
-
-                if (quizDataError.isNotEmpty()) {
-
-                    AlertDialog(
-                        onDismissRequest = {
-                            quizDataError = ""
-                        },
-
-                        title = {
-                            Text("Quiz Data Error")
-                        },
-
-                        text = {
-                            Text(quizDataError)
-                        },
-
-                        confirmButton = {
-
-                            TextButton(
-                                onClick = {
-                                    quizDataError = ""
-                                }
-                            ) {
-                                Text("OK")
-                            }
-                        }
+                        onDismissRequest = { protectedWord = "" },
+                        title = { Text("Default Vocabulary") },
+                        text = { Text(protectedWord + " is built-in and cannot be deleted.") },
+                        confirmButton = { TextButton(onClick = { protectedWord = "" }) { Text("OK") } }
                     )
                 }
             }
         }
-    }
-}
-
-// =============================================
-// HOME SCREEN
-// =============================================
-
-@Composable
-fun HomeScreen(
-    nama: String,
-    nim: String,
-    jurusan: String,
-    progress: List<LevelProgressEntity>,
-    onStartLevel: (Int) -> Unit,
-    onOpenVocabulary: () -> Unit,
-    onOpenProfile: () -> Unit
-) {
-
-    val purple = Color(0xFF7946D8)
-    val background = Color(0xFFF8F5FF)
-
-    val levelNames = listOf(
-        "Basic Words",
-        "Daily Activities",
-        "Food & Drinks",
-        "Education",
-        "Everyday Expressions"
-    )
-
-    val completedLevels =
-        progress.count { it.isCompleted }
-
-    val currentLevel =
-        progress.firstOrNull {
-            !it.isCompleted
-        }?.levelNumber ?: 5
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(background)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp)
-    ) {
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // HEADER
-        Text(
-            text = "Good Morning,",
-            fontSize = 14.sp,
-            color = Color.Gray
-        )
-
-        Text(
-            text = "$nama 👋",
-            fontSize = 25.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF292333)
-        )
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        // LEARNING PROGRESS
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = purple
-            ),
-            shape = RoundedCornerShape(20.dp)
-        ) {
-
-            Column(
-                modifier = Modifier.padding(20.dp)
-            ) {
-
-                Text(
-                    text = "Learning Progress",
-                    color = Color.White,
-                    fontSize = 16.sp
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "$completedLevels of 5 Levels Completed",
-                    color = Color.White,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LinearProgressIndicator(
-                    progress = {
-                        completedLevels / 5f
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp),
-                    color = Color.White,
-                    trackColor = Color(0xFFB99BE9)
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = if (completedLevels == 5) {
-                        "You completed all learning levels!"
-                    } else {
-                        "Current Level: $currentLevel of 5"
-                    },
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(25.dp))
-
-        // MENU FITUR
-        Text(
-            text = "Explore VOCANOTE",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF292333)
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable {
-                        onOpenVocabulary()
-                    },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.White
-                )
-            ) {
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-
-                    Text(
-                        text = "📚",
-                        fontSize = 28.sp
-                    )
-
-                    Text(
-                        text = "Vocabulary",
-                        color = purple,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
-            }
-
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable {
-                        onOpenProfile()
-                    },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.White
-                )
-            ) {
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-
-                    Text(
-                        text = "👤",
-                        fontSize = 28.sp
-                    )
-
-                    Text(
-                        text = "My Profile",
-                        color = purple,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(28.dp))
-
-        // LEARNING PATH
-        Text(
-            text = "Learning Path",
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF292333)
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        val progressByLevel =
-            progress.associateBy { it.levelNumber }
-
-        // LIMA LEVEL
-        levelNames.forEachIndexed { index, level ->
-
-            val levelNumber = index + 1
-
-            val isCompleted =
-                progressByLevel[levelNumber]?.isCompleted == true
-
-            val isUnlocked =
-                levelNumber == 1 ||
-                        (1 until levelNumber).all { previousLevel ->
-                            progressByLevel[previousLevel]?.isCompleted == true
-                        }
-
-            val status = when {
-                isCompleted -> "Completed"
-                isUnlocked -> "Start"
-                else -> "Locked"
-            }
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 5.dp)
-                    .clickable(enabled = isUnlocked) {
-                        onStartLevel(levelNumber)
-                    },
-
-                shape = RoundedCornerShape(15.dp),
-
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.White
-                )
-            ) {
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-
-                    Column(
-                        modifier = Modifier.weight(1f)
-                    ) {
-
-                        Text(
-                            text = "Level $levelNumber",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = Color(0xFF292333)
-                        )
-
-                        Text(
-                            text = level,
-                            color = Color.Gray,
-                            fontSize = 13.sp
-                        )
-                    }
-
-                    Text(
-                        text = status,
-                        color = when {
-                            isCompleted -> Color(0xFF238443)
-                            isUnlocked -> purple
-                            else -> Color.Gray
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(25.dp))
-
-        // IDENTITAS PENGGUNA
-        Text(
-            text = "NIM: $nim",
-            fontSize = 12.sp,
-            color = Color.Gray
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = "Major: $jurusan",
-            fontSize = 12.sp,
-            color = Color.Gray
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
     }
 }
